@@ -110,17 +110,22 @@ jobs:
           node --version
           ffmpeg -version | head -1
 
-      - name: Still test (t=9, SwiftShader)
+      - name: Still test (SwiftShader)
         run: |
           set -euo pipefail
           cd lemo
-          node core/render/still.mjs "$GITHUB_WORKSPACE/scenes/${SCENE}" 9 --q 'tilt=1&ss=1' --size 1280x720
-          STILL="$GITHUB_WORKSPACE/scenes/${SCENE}/stills/t_9.jpg"
+          # Gate time: halfway through the scene, capped at 9 s — a fixed
+          # t=9 fails short scenes (scene-10 is only 8.21 s; t=9 is past
+          # its end and renders black, 6 KB still, gate fails).
+          T=$(node -e "const fs=require('fs');const s=fs.readFileSync(process.env.GITHUB_WORKSPACE+'/scenes/'+process.env.SCENE+'/story.js','utf8');const m=s.match(/DUR\s*=\s*([0-9.]+)/);const dur=m?parseFloat(m[1]):24;console.log(Math.max(1,Math.min(9,Math.floor(dur/2))));")
+          echo "still test at t=${T} (scene DUR from story.js)"
+          node core/render/still.mjs "$GITHUB_WORKSPACE/scenes/${SCENE}" "$T" --q 'tilt=1&ss=1' --size 1280x720
+          STILL="$GITHUB_WORKSPACE/scenes/${SCENE}/stills/t_${T}.jpg"
           test -s "$STILL" || { echo "still test produced no file"; exit 1; }
           # Gate: the still must be a real 1280x720 JPEG of plausible size
           # (a black/empty frame compresses to a few KB; good stills are 45-86 KB).
           SIZE=$(stat -c%s "$STILL")
-          echo "still t_9.jpg: ${SIZE} bytes"
+          echo "still t_${T}.jpg: ${SIZE} bytes"
           [ "$SIZE" -gt 20000 ] || { echo "still suspiciously small (${SIZE} B) — likely black/empty"; exit 1; }
           ffprobe -v error -show_entries stream=width,height,codec_name -of csv=p=0 "$STILL"
 
@@ -157,7 +162,7 @@ jobs:
           name: niskala-${{ inputs.scene }}-silent
           path: |
             scenes/${{ inputs.scene }}/out/video-silent.mp4
-            scenes/${{ inputs.scene }}/stills/t_9.jpg
+            scenes/${{ inputs.scene }}/stills/t_*.jpg
             render-${{ inputs.scene }}.log
           retention-days: 7
           if-no-files-found: warn
