@@ -71,11 +71,22 @@ jobs:
         run: |
           set -euo pipefail
           # video.mjs pipes JPEG screenshots to ffmpeg; the runner's stock
-          # ffmpeg is older, so use the same static 7.x build as Colab.
-          curl -fsSL https://johnvansickle.com/ffmpeg/releases/ffmpeg-release-amd64-static.tar.xz -o /tmp/ffmpeg.tar.xz
+          # ffmpeg is older, so use a static 7.x build. First attempt used
+          # johnvansickle.com and failed to even connect (curl exit 28,
+          # run 46647930254), so this uses the GitHub-hosted BtbN build
+          # instead — same CDN as the runner, with a retry loop.
+          FF_URL="https://github.com/FFmpeg-Builds/FFmpeg-Builds/releases/download/latest/ffmpeg-master-latest-linux64-gpl.tar.xz"
+          for attempt in 1 2 3; do
+            if curl -fsSL --connect-timeout 30 --max-time 300 "$FF_URL" -o /tmp/ffmpeg.tar.xz; then
+              break
+            fi
+            echo "ffmpeg download failed (attempt $attempt/3), retrying in 20 s..."
+            sleep 20
+          done
+          test -s /tmp/ffmpeg.tar.xz || { echo "ffmpeg download failed after 3 attempts"; exit 1; }
           mkdir -p /tmp/ff && tar -xJf /tmp/ffmpeg.tar.xz -C /tmp/ff --strip-components=1
-          sudo ln -sf /tmp/ff/ffmpeg /usr/local/bin/ffmpeg
-          sudo ln -sf /tmp/ff/ffprobe /usr/local/bin/ffprobe
+          sudo ln -sf /tmp/ff/bin/ffmpeg /usr/local/bin/ffmpeg
+          sudo ln -sf /tmp/ff/bin/ffprobe /usr/local/bin/ffprobe
           ffmpeg -version | head -1
           ffprobe -version | head -1
 
