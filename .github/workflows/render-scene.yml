@@ -1,0 +1,163 @@
+# Render scene (Niskala pixel-art)
+#
+# Renders ONE Niskala scene per run on a GitHub-hosted Ubuntu runner.
+# Test scene: Episode 003 Scene 2 (552 frames, 22.98 s, 720p 24fps) —
+# its Colab render failed on 2026-12-01 (runtime disconnects every ~10 min),
+# so this is the first GitHub Actions test.
+#
+# What it does NOT do: no audio mux (mux happens later on the VPS with
+# mux.sh at -14 LUFS). This job renders the SILENT video only and uploads
+# it as an artifact, plus the still-test frame and the render log.
+#
+# Rules held: 720p (1280x720), 24 fps, pixel-art-2-5d only, SwiftShader
+# software rendering (no GPU on GitHub runners — LEMO_ANGLE=swiftshader
+# is forced from the start; do not probe for a GPU).
+# No LemoLab credit in films; no secrets in the repo (verified by scan).
+
+name: Render scene (Niskala pixel-art)
+
+on:
+  workflow_dispatch:
+    inputs:
+      scene:
+        description: 'Scene folder under scenes/ (e.g. scene-02)'
+        required: true
+        default: 'scene-02'
+        type: string
+
+permissions:
+  contents: read
+
+jobs:
+  render:
+    runs-on: ubuntu-24.04
+    # Platform cap for GitHub-hosted jobs is 6 hours; 300 min leaves margin.
+    timeout-minutes: 300
+    env:
+      SCENE: ${{ inputs.scene }}
+      LEMO_ANGLE: swiftshader
+
+    steps:
+      - name: Check out repo
+        uses: actions/checkout@v7.0.1
+
+      - name: Set up Node 24
+        uses: actions/setup-node@v7.1.0
+        with:
+          node-version: '24'
+
+      - name: Install system libraries (headless Chrome)
+        run: |
+          set -euo pipefail
+          # Same list as the proven Colab setup. On Ubuntu 24.04 (noble)
+          # the sound library is libasound2t64 — NOT libasound2 (no such
+          # package on noble; this broke the first Colab and Kaggle runs).
+          # apt can fail transiently — retry up to 3 times (Kaggle v7 lesson).
+          sudo apt-get update -qq
+          for attempt in 1 2 3; do
+            if sudo DEBIAN_FRONTEND=noninteractive apt-get install -y -qq \
+              libnss3 libatk1.0-0 libatk-bridge2.0-0 libcups2 libdrm2 \
+              libxkbcommon0 libxcomposite1 libxdamage1 libxfixes3 libxrandr2 \
+              libgbm1 libasound2t64 libpango-1.0-0 libcairo2 libatspi2.0-0 unzip; then
+              echo "apt install OK (attempt $attempt)"
+              break
+            fi
+            echo "apt install failed (attempt $attempt/3), retrying in 30 s..."
+            sleep 30
+            [ "$attempt" = 3 ] && exit 1
+          done
+
+      - name: Install static ffmpeg 7
+        run: |
+          set -euo pipefail
+          # video.mjs pipes JPEG screenshots to ffmpeg; the runner's stock
+          # ffmpeg is older, so use the same static 7.x build as Colab.
+          curl -fsSL https://johnvansickle.com/ffmpeg/releases/ffmpeg-release-amd64-static.tar.xz -o /tmp/ffmpeg.tar.xz
+          mkdir -p /tmp/ff && tar -xJf /tmp/ffmpeg.tar.xz -C /tmp/ff --strip-components=1
+          sudo ln -sf /tmp/ff/ffmpeg /usr/local/bin/ffmpeg
+          sudo ln -sf /tmp/ff/ffprobe /usr/local/bin/ffprobe
+          ffmpeg -version | head -1
+          ffprobe -version | head -1
+
+      - name: Install three + playwright-core, download headless shell
+        run: |
+          set -euo pipefail
+          cd lemo
+          # Exact versions from the proven VPS/Colab setup.
+          npm install three@0.170.0 playwright-core@1.63.0
+          node node_modules/playwright-core/cli.js install chromium-headless-shell
+          ls ~/.cache/ms-playwright/
+
+      - name: Sanity check scene folder
+        run: |
+          set -euo pipefail
+          test -f "scenes/${SCENE}/index.html" || { echo "no index.html in scenes/${SCENE}"; exit 1; }
+          # voices/dur.json is REQUIRED — without it window.READY never
+          # becomes true and the render times out after 180 s.
+          test -f "scenes/${SCENE}/voices/dur.json" || { echo "missing voices/dur.json"; exit 1; }
+          test -f "scenes/${SCENE}/story.js" || { echo "missing story.js"; exit 1; }
+          node --version
+          ffmpeg -version | head -1
+
+      - name: Still test (t=9, SwiftShader)
+        run: |
+          set -euo pipefail
+          cd lemo
+          node core/render/still.mjs "$GITHUB_WORKSPACE/scenes/${SCENE}" 9 --q 'tilt=1&ss=1' --size 1280x720
+          STILL="$GITHUB_WORKSPACE/scenes/${SCENE}/stills/t_9.jpg"
+          test -s "$STILL" || { echo "still test produced no file"; exit 1; }
+          # Gate: the still must be a real 1280x720 JPEG of plausible size
+          # (a black/empty frame compresses to a few KB; good stills are 45-86 KB).
+          SIZE=$(stat -c%s "$STILL")
+          echo "still t_9.jpg: ${SIZE} bytes"
+          [ "$SIZE" -gt 20000 ] || { echo "still suspiciously small (${SIZE} B) — likely black/empty"; exit 1; }
+          ffprobe -v error -show_entries stream=width,height,codec_name -of csv=p=0 "$STILL"
+
+      - name: Render scene (silent video)
+        timeout-minutes: 240
+        run: |
+          set -euo pipefail
+          cd lemo
+          # Proven command (VPS/Colab): --workers 2, tilt-shift, ss=1
+          # (ss defaults to 2 and triples frame cost; --size is REQUIRED —
+          # video.mjs defaults to 1920x1080 and without it the 1280x720
+          # scene is captured in the top-left corner with black bars).
+          # Log is kept for the artifact; pipefail keeps node failures fatal.
+          time node core/render/video.mjs "$GITHUB_WORKSPACE/scenes/${SCENE}" \
+            --fps 24 --workers 2 --q 'tilt=1&ss=1' --size 1280x720 \
+            --out "$GITHUB_WORKSPACE/scenes/${SCENE}/out/video-silent.mp4" \
+            2>&1 | tee "$GITHUB_WORKSPACE/render-${SCENE}.log"
+
+      - name: Verify silent video
+        run: |
+          set -euo pipefail
+          OUT="scenes/${SCENE}/out/video-silent.mp4"
+          test -s "$OUT" || { echo "no silent video produced"; exit 1; }
+          ffprobe -v error -show_entries format=duration,size \
+            -show_entries stream=codec_name,width,height,r_frame_rate \
+            -of default=noprint_wrappers=1 "$OUT"
+          # Decode check: every frame must decode cleanly.
+          ffmpeg -v error -i "$OUT" -f null -
+
+      - name: Upload silent video + still + log
+        uses: actions/upload-artifact@v7.0.2
+        if: always()
+        with:
+          name: niskala-${{ inputs.scene }}-silent
+          path: |
+            scenes/${{ inputs.scene }}/out/video-silent.mp4
+            scenes/${{ inputs.scene }}/stills/t_9.jpg
+            render-${{ inputs.scene }}.log
+          retention-days: 7
+          if-no-files-found: warn
+
+      - name: Write job summary
+        if: always()
+        run: |
+          {
+            echo "## Niskala render — ${SCENE}"
+            echo ""
+            echo "Artifact: \`niskala-${SCENE}-silent\` (silent mp4 + still t=9 + render log)."
+            echo "Mux (audio, -14 LUFS) happens later on the VPS — not in this workflow."
+            echo "Download with: \`gh run download <run-id> --name niskala-${SCENE}-silent\`"
+          } >> "$GITHUB_STEP_SUMMARY"
