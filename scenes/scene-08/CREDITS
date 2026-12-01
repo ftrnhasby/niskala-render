@@ -1,0 +1,29 @@
+CREDITS — Niskala Episode 003, Scene 8 (Contrast)
+Project: ~/workspace/content-production/episode-003-ufo-thailand/06-segments/scene-08/
+
+Film (this scene):
+- Narration (VO): narration-v1.mp3 (Episode 003 full narration, slice
+  196.04–222.26 s), Muse TTS, voice "Voice 3" (owner-chosen 2026-11-30).
+- Music: "Precipice" by Scott Buckley (scottbuckley.com.au),
+  CC BY 4.0 — attribution also goes in the video description at publish.
+  Source file: music/src/sb_precipice.mp3 (copied from the MH370 v4
+  Scene 1 project). No synthesized touches in this scene's mix.
+- Fonts: Cinzel + Cormorant Garamond, SIL Open Font License 1.1
+  (fonts/OFL-Cinzel.txt, fonts/OFL-CormorantGaramond.txt).
+- Engine: adapted from the Lemo-Opuscar demo library (code MIT) by
+  Lemomo / LemoLab (github.com/lemomo-ai/lemo-opuscar). The film carries
+  NO LemoLab credit and NO "HD-2D" branding (owner's rule; the credit
+  belongs only to the upstream demo).
+- Style: 2.5D Pixel Art, adapted for Muse per
+  ~/workspace/custom-skills/pixel-art-2-5d/SKILL.md.
+- No photographs, no real footage in this scene — all visuals are
+  pixel-art dioramas (illustration / reconstruction). The Korat phone
+  view, the radar sweep, the FLIR frame and the pilot silhouette are
+  reconstructions, NOT footage; the FLIR frame is labelled
+  "RECONSTRUCTION" in-scene. No real brand, no real person is depicted;
+  the pilot is a generic dark silhouette. The comparison itself is an
+  editorial argument, not a new factual claim (see TREATMENT.md).
+- BANNED SFX (owner, 2026-11-30): sfx/whoosh/whoosh-transition-fast-02.mp3
+  is NOT used in this or any future Niskala video.
+
+Owner note: the owner is responsible for material used in the film.
